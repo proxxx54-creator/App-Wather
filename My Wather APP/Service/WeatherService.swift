@@ -33,9 +33,7 @@ final class WeatherService: WeatherServiceProtocol {
 
     init(session: URLSession = .shared) {
         self.session = session
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        self.decoder = decoder
+        self.decoder = JSONDecoder()
     }
 
     func searchCity(_ query: String) async throws -> City {

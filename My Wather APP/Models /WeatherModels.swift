@@ -5,19 +5,25 @@ struct GeocodingResponse: Decodable {
     let results: [City]?
 }
 
-struct City: Decodable {
+struct City: Codable {
     let id: Int
     let name: String
     let latitude: Double
     let longitude: Double
     let country: String?
     let admin1: String?
-    
+
     var displayName: String {
         if let country = country { return "\(name), \(country)" }
         return name
     }
+
+    var identifier: String {
+        String(format: "%.3f_%.3f", latitude, longitude)
+    }
 }
+
+
 struct ForecastResponse: Decodable {
     let current: CurrentWeather
     let hourly: HourlyWeather
@@ -26,17 +32,32 @@ struct ForecastResponse: Decodable {
 
 struct CurrentWeather: Decodable {
     let temperature2m: Double
-    let relativeHumidity2m: Int
+    let relativeHumidity2m: Double
     let apparentTemperature: Double
     let isDay: Int
     let weatherCode: Int
     let windSpeed10m: Double
+
+    enum CodingKeys: String, CodingKey {
+        case temperature2m = "temperature_2m"
+        case relativeHumidity2m = "relative_humidity_2m"
+        case apparentTemperature = "apparent_temperature"
+        case isDay = "is_day"
+        case weatherCode = "weather_code"
+        case windSpeed10m = "wind_speed_10m"
+    }
 }
 
 struct HourlyWeather: Decodable {
     let time: [String]
     let temperature2m: [Double]
     let weatherCode: [Int]
+
+    enum CodingKeys: String, CodingKey {
+        case time
+        case temperature2m = "temperature_2m"
+        case weatherCode = "weather_code"
+    }
 }
 
 struct DailyWeather: Decodable {
@@ -44,8 +65,14 @@ struct DailyWeather: Decodable {
     let weatherCode: [Int]
     let temperature2mMax: [Double]
     let temperature2mMin: [Double]
-}
 
+    enum CodingKeys: String, CodingKey {
+        case time
+        case weatherCode = "weather_code"
+        case temperature2mMax = "temperature_2m_max"
+        case temperature2mMin = "temperature_2m_min"
+    }
+}
 enum WeatherCode {
     static func description(for code: Int) -> String {
         switch code {

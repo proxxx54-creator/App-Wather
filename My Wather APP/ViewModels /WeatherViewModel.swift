@@ -1,6 +1,5 @@
 import Foundation
 
-// Готовые для отображения строки — ViewController не форматирует ничего сам
 struct CurrentWeatherDisplay {
     let cityName: String
     let temperature: String
@@ -44,11 +43,21 @@ final class WeatherViewModel {
     private(set) var current: CurrentWeatherDisplay?
     private(set) var hourly: [HourlyItem] = []
     private(set) var daily: [DailyForecastItem] = []
+    private(set) var isFavorite = false
+    private(set) var unit: TemperatureUnit
 
-    // MARK: - Внутреннее
+    var favoriteCities: [City] { favorites.cities }
+
+    // MARK: - Зависимости
     private let service: WeatherServiceProtocol
+    private let location: LocationServiceProtocol
+    private let favorites: FavoritesStore
+    private let settings: SettingsStore
+
     private var loadTask: Task<Void, Never>?
-    private var lastQuery: String?
+    private var lastOperation: (() async throws -> City)?
+    private var lastCity: City?
+    private var lastResponse: ForecastResponse?
 
     private let dayParser: DateFormatter = {
         let f = DateFormatter()
@@ -64,29 +73,78 @@ final class WeatherViewModel {
         return f
     }()
 
-    init(service: WeatherServiceProtocol) {
+    init(service: WeatherServiceProtocol,
+         location: LocationServiceProtocol = LocationService(),
+         favorites: FavoritesStore = FavoritesStore(),
+         settings: SettingsStore = SettingsStore()) {
         self.service = service
+        self.location = location
+        self.favorites = favorites
+        self.settings = settings
+        self.unit = settings.unit
     }
 
-    // MARK: - Действия
+    // MARK: - Действия пользователя
+
     func search(query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        lastQuery = trimmed
-        loadTask?.cancel()          // новый поиск отменяет предыдущий запрос
+        load { [service] in try await service.searchCity(trimmed) }
+    }
+
+    func load(city: City) {
+        load { city }
+    }
+
+    func loadCurrentLocation() {
+        load { [location] in try await location.requestCity() }
+    }
+
+    func retry() {
+        if let operation = lastOperation { load(operation) }
+    }
+
+    func toggleUnits() {
+        unit = unit == .celsius ? .fahrenheit : .celsius
+        settings.unit = unit
+        rebuildDisplay() // пересчёт из кэша, без запроса в сеть
+    }
+
+    func toggleFavorite() {
+        guard let city = lastCity else { return }
+        favorites.toggle(city)
+        isFavorite = favorites.contains(city)
+        onStateChange?(state)
+    }
+
+    func removeFavorite(at index: Int) {
+        favorites.remove(at: index)
+        if let city = lastCity {
+            isFavorite = favorites.contains(city)
+            onStateChange?(state)
+        }
+    }
+
+    // MARK: - Универсальная загрузка
+
+    private func load(_ operation: @escaping () async throws -> City) {
+        lastOperation = operation
+        loadTask?.cancel() // новый запрос отменяет предыдущий
         state = .loading
 
         loadTask = Task { [weak self] in
             guard let self = self else { return }
             do {
-                let city = try await self.service.searchCity(trimmed)
+                let city = try await operation()
                 try Task.checkCancellation()
                 let forecast = try await self.service.fetchForecast(for: city)
                 try Task.checkCancellation()
-                self.buildDisplay(from: forecast, city: city)
+                self.lastCity = city
+                self.lastResponse = forecast
+                self.rebuildDisplay()
                 self.state = .loaded
             } catch is CancellationError {
-                // запрос отменён новым поиском — состояние не трогаем
+                // отменено новым запросом — состояние не трогаем
             } catch {
                 if Task.isCancelled { return }
                 self.state = .error(error.localizedDescription)
@@ -94,21 +152,21 @@ final class WeatherViewModel {
         }
     }
 
-    func retry() {
-        if let query = lastQuery { search(query: query) }
-    }
-
     // MARK: - Преобразование ответа в строки для UI
-    private func buildDisplay(from response: ForecastResponse, city: City) {
+
+    private func rebuildDisplay() {
+        guard let response = lastResponse, let city = lastCity else { return }
         let c = response.current
+        isFavorite = favorites.contains(city)
+
         current = CurrentWeatherDisplay(
             cityName: city.displayName,
-            temperature: Self.format(c.temperature2m),
+            temperature: formatTemp(c.temperature2m),
             description: WeatherCode.description(for: c.weatherCode),
             iconName: WeatherCode.iconName(for: c.weatherCode, isDay: c.isDay == 1),
-            feelsLike: Self.format(c.apparentTemperature),
+            feelsLike: formatTemp(c.apparentTemperature),
             humidity: "\(c.relativeHumidity2m)%",
-            wind: "\(Int(c.windSpeed10m.rounded())) км/ч",
+            wind: formatWind(c.windSpeed10m),
             isDay: c.isDay == 1
         )
 
@@ -116,7 +174,7 @@ final class WeatherViewModel {
             HourlyItem(
                 time: i == 0 ? "Сейчас" : String(response.hourly.time[i].suffix(5)),
                 iconName: WeatherCode.iconName(for: response.hourly.weatherCode[i]),
-                temperature: Self.format(response.hourly.temperature2m[i])
+                temperature: formatTemp(response.hourly.temperature2m[i])
             )
         }
 
@@ -128,13 +186,19 @@ final class WeatherViewModel {
             return DailyForecastItem(
                 weekday: weekday,
                 iconName: WeatherCode.iconName(for: response.daily.weatherCode[i]),
-                minTemp: Self.format(response.daily.temperature2mMin[i]),
-                maxTemp: Self.format(response.daily.temperature2mMax[i])
+                minTemp: formatTemp(response.daily.temperature2mMin[i]),
+                maxTemp: formatTemp(response.daily.temperature2mMax[i])
             )
         }
     }
 
-    private static func format(_ value: Double) -> String {
-        "\(Int(value.rounded()))°"
+    private func formatTemp(_ celsius: Double) -> String {
+        let value = unit == .celsius ? celsius : celsius * 9 / 5 + 32
+        return "\(Int(value.rounded()))°"
+    }
+
+    private func formatWind(_ kmh: Double) -> String {
+        if unit == .celsius { return "\(Int(kmh.rounded())) км/ч" }
+        return "\(Int((kmh * 0.621371).rounded())) миль/ч"
     }
 }

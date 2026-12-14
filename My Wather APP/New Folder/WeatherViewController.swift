@@ -8,6 +8,12 @@ final class WeatherViewController: UIViewController {
     // MARK: - UI
     private let gradientLayer = CAGradientLayer()
     private let searchBar = UISearchBar()
+    private let controlsStack = UIStackView()
+    private var locationButton = UIButton()
+    private var unitsButton = UIButton()
+    private var favoritesButton = UIButton()
+    private let starButton = UIButton(type: .system)
+
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
 
@@ -51,6 +57,7 @@ final class WeatherViewController: UIViewController {
         super.viewDidLoad()
         setupGradient()
         setupSearchBar()
+        setupControls()
         setupContent()
         setupOverlays()
         setupConstraints()
@@ -58,12 +65,12 @@ final class WeatherViewController: UIViewController {
         viewModel.onStateChange = { [weak self] state in
             self?.render(state)
         }
-        viewModel.search(query: "Минск") // стартовый город, чтобы экран не был пустым
+        viewModel.search(query: "Москва")
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        gradientLayer.frame = view.bounds // градиент тянется за размером экрана
+        gradientLayer.frame = view.bounds
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
@@ -93,10 +100,47 @@ final class WeatherViewController: UIViewController {
         view.addSubview(searchBar)
     }
 
+    private func makeControlButton(title: String? = nil, symbol: String? = nil) -> UIButton {
+        var config = UIButton.Configuration.filled()
+        config.title = title
+        config.image = symbol.flatMap { UIImage(systemName: $0) }
+        config.imagePadding = 6
+        config.baseBackgroundColor = UIColor.white.withAlphaComponent(0.15)
+        config.baseForegroundColor = .white
+        config.cornerStyle = .large
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        let button = UIButton(configuration: config)
+        button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
+    }
+
+    private func setupControls() {
+        locationButton = makeControlButton(title: "Рядом", symbol: "location.fill")
+        locationButton.addTarget(self, action: #selector(locationTapped), for: .touchUpInside)
+
+        unitsButton = makeControlButton(title: viewModel.unit.symbol)
+        unitsButton.addTarget(self, action: #selector(unitsTapped), for: .touchUpInside)
+
+        favoritesButton = makeControlButton(symbol: "list.bullet")
+        favoritesButton.addTarget(self, action: #selector(favoritesTapped), for: .touchUpInside)
+
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        controlsStack.axis = .horizontal
+        controlsStack.spacing = 8
+        controlsStack.translatesAutoresizingMaskIntoConstraints = false
+        [locationButton, spacer, unitsButton, favoritesButton].forEach {
+            controlsStack.addArrangedSubview($0)
+        }
+        view.addSubview(controlsStack)
+    }
+
     private func setupContent() {
         scrollView.keyboardDismissMode = .onDrag
         scrollView.showsVerticalScrollIndicator = false
-        scrollView.isHidden = true // показываем только после первой загрузки
+        scrollView.isHidden = true
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
@@ -115,6 +159,14 @@ final class WeatherViewController: UIViewController {
         cityLabel.textColor = .white
         cityLabel.textAlignment = .center
         cityLabel.numberOfLines = 2
+
+        starButton.addTarget(self, action: #selector(starTapped), for: .touchUpInside)
+        updateStarButton()
+
+        let cityRow = UIStackView(arrangedSubviews: [cityLabel, starButton])
+        cityRow.axis = .horizontal
+        cityRow.spacing = 8
+        cityRow.alignment = .center
 
         iconView.tintColor = .white
         iconView.contentMode = .scaleAspectFit
@@ -137,7 +189,7 @@ final class WeatherViewController: UIViewController {
         metrics.distribution = .fillEqually
         metrics.spacing = 8
 
-        let header = UIStackView(arrangedSubviews: [cityLabel, iconView, tempLabel, descriptionLabel, metrics])
+        let header = UIStackView(arrangedSubviews: [cityRow, iconView, tempLabel, descriptionLabel, metrics])
         header.axis = .vertical
         header.alignment = .center
         header.spacing = 8
@@ -145,6 +197,7 @@ final class WeatherViewController: UIViewController {
 
         iconView.heightAnchor.constraint(equalToConstant: 80).isActive = true
         metrics.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        cityRow.widthAnchor.constraint(lessThanOrEqualTo: header.widthAnchor).isActive = true
         return header
     }
 
@@ -281,7 +334,11 @@ final class WeatherViewController: UIViewController {
             searchBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             searchBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
 
-            scrollView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 4),
+            controlsStack.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 8),
+            controlsStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            controlsStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+
+            scrollView.topAnchor.constraint(equalTo: controlsStack.bottomAnchor, constant: 4),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -333,6 +390,8 @@ final class WeatherViewController: UIViewController {
         humidityValueLabel.text = current.humidity
         windValueLabel.text = current.wind
         gradientLayer.colors = current.isDay ? Self.dayColors : Self.nightColors
+        updateUnitsButton()
+        updateStarButton()
 
         hourStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         viewModel.hourly.forEach { hourStack.addArrangedSubview(makeHourItem($0)) }
@@ -347,6 +406,17 @@ final class WeatherViewController: UIViewController {
                 dailyStack.addArrangedSubview(separator)
             }
         }
+    }
+
+    private func updateUnitsButton() {
+        unitsButton.configuration?.title = viewModel.unit.symbol
+    }
+
+    private func updateStarButton() {
+        let symbol = viewModel.isFavorite ? "star.fill" : "star"
+        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+        starButton.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+        starButton.tintColor = viewModel.isFavorite ? .systemYellow : UIColor.white.withAlphaComponent(0.7)
     }
 
     private func makeHourItem(_ item: HourlyItem) -> UIStackView {
@@ -390,7 +460,7 @@ final class WeatherViewController: UIViewController {
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 18)
         icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
 
-        let spacer = UIView() // растягивается и прижимает температуры вправо
+        let spacer = UIView()
 
         let min = UILabel()
         min.text = item.minTemp
@@ -413,8 +483,19 @@ final class WeatherViewController: UIViewController {
         return row
     }
 
-    @objc private func retryTapped() {
-        viewModel.retry()
+    // MARK: - Действия
+
+    @objc private func locationTapped() { viewModel.loadCurrentLocation() }
+    @objc private func unitsTapped() { viewModel.toggleUnits(); updateUnitsButton() }
+    @objc private func starTapped() { viewModel.toggleFavorite() }
+    @objc private func retryTapped() { viewModel.retry() }
+
+    @objc private func favoritesTapped() {
+        let favoritesVC = FavoritesViewController(viewModel: viewModel)
+        favoritesVC.onSelect = { [weak self] city in
+            self?.viewModel.load(city: city)
+        }
+        present(UINavigationController(rootViewController: favoritesVC), animated: true)
     }
 }
 
