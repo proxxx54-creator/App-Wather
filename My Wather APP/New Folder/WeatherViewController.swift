@@ -58,7 +58,7 @@ final class WeatherViewController: UIViewController {
         viewModel.onStateChange = { [weak self] state in
             self?.render(state)
         }
-        viewModel.search(query: "Москва") // стартовый город, чтобы экран не был пустым
+        viewModel.search(query: "Минск") // стартовый город, чтобы экран не был пустым
     }
 
     override func viewDidLayoutSubviews() {

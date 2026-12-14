@@ -10,19 +10,20 @@ import UIKit
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
+    
 
-
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        guard let windowScene = (scene as? UIWindowScene) else { return }
    
+    func scene(_ scene: UIScene,willConnectTo session: UISceneSession,options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+
+        // Собираем зависимости: сервис → viewModel → контроллер
+        let service = WeatherService()
+        let viewModel = WeatherViewModel(service: service)
+
         let window = UIWindow(windowScene: windowScene)
-        let viewController = ViewController()
-        let navController = UINavigationController(rootViewController: viewController)
-        window.rootViewController = navController
+        window.rootViewController = WeatherViewController(viewModel: viewModel)
         self.window = window
         window.makeKeyAndVisible()
-
-    
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
