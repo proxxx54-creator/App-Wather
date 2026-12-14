@@ -32,6 +32,7 @@
         { "path": "<PRODUCTS>/My Wather APP.app", "id": "E8F66AA230CED10000A0EE52", "type": "wrapper.application", "index": false },
       ],
     },
+    { "kind": "folder", "path": "New Folder", "target-membership": [ "My Wather APP" ] },
   ],
   "targets": [
     {
